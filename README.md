@@ -1,0 +1,45 @@
+# sardry_image_tools
+
+sardry の画像添付前処理をまとめた Flutter パッケージです。
+画像メタデータ（EXIF / XMP / IPTC / コメント等）のロスレス除去、HEIC 判定、
+OS の画像デコーダを使った HEIC → JPEG 変換、添付ファイルの前処理を提供します。
+
+## 公開 API
+
+`package:sardry_image_tools/sardry_image_tools.dart` から以下を export します。
+
+- `isHeicBytes(Uint8List bytes, {String? fileName})`
+  - マジックバイト（ISO BMFF の `ftyp` ブランド）で HEIC / HEIF を判定します。
+    判定できない場合のみファイル名の拡張子にフォールバックします。
+- `replaceExtensionWithJpg(String fileName)`
+  - ファイル名の拡張子を `.jpg` に置き換えます。
+- `stripImageMetadataKeepingOrientation(Uint8List bytes)`
+  - JPEG / PNG / WebP のメタデータを同期的に除去します。
+    回転情報（EXIF Orientation の 2..8）だけは最小限の EXIF として残します。
+    対応外・破損データは元のバイト列をそのまま返します。
+- `sanitizeImageMetadata(Uint8List bytes)`
+  - `stripImageMetadataKeepingOrientation` を別 isolate で実行する非同期版です。
+- `RawAttachment` / `PreparedAttachment` / `prepareAttachments`
+  - 添付ファイルの前処理です。非 HEIC はメタデータ除去、HEIC は変換を試みて
+    成功時に `.jpg` リネームとメタデータ除去を行います。未変換 HEIC がある場合は
+    `confirmUnconvertedHeic` を 1 回呼び、結果に応じて全件返すか未変換 HEIC を除外します。
+- `HeicToJpegConverter` / `ImageToolsWarningLogger` / `OsHeicToJpegConverter`
+  - `OsHeicToJpegConverter` は MethodChannel
+    (`com.tomadoi.app.sardry/image` / `convertHeicToJpeg`) で OS の HEIC 変換を呼び出します。
+    Android / iOS 以外では即座に `null` を返します。チャネル名・メソッド名・
+    プラットフォーム判定・警告ロガーを注入できます。
+
+## テスト
+
+```bash
+flutter pub get
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze
+flutter test
+```
+
+テスト用の画像フィクスチャは `test/fixtures/` にあります。
+
+## ライセンス
+
+MIT License。詳細は [LICENSE](LICENSE) を参照してください。
