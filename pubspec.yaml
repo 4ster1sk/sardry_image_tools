@@ -10,6 +10,13 @@ dependencies:
   flutter:
     sdk: flutter
 
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.tomadoi.app.sardry_image_tools
+        pluginClass: SardryImageToolsPlugin
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

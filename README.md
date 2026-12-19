@@ -1,8 +1,26 @@
 # sardry_image_tools
 
-sardry の画像添付前処理をまとめた Flutter パッケージです。
+sardry の画像添付前処理をまとめた Flutter プラグインです。
 画像メタデータ（EXIF / XMP / IPTC / コメント等）のロスレス除去、HEIC 判定、
 OS の画像デコーダを使った HEIC → JPEG 変換、添付ファイルの前処理を提供します。
+
+## Android ネイティブ実装
+
+Android 向けの Flutter プラグインとして、HEIC → JPEG 変換のネイティブ実装を
+このライブラリ側に含みます。
+
+- `android/src/main/kotlin/com/tomadoi/app/sardry_image_tools/SardryImageToolsPlugin.kt`
+  - プラグイン登録時に `ImageChannel` を生成し、エンジン破棄時に `dispose()` します。
+- `android/src/main/kotlin/com/tomadoi/app/sardry_image_tools/ImageChannel.kt`
+  - Android 標準の `ImageDecoder` で HEIC を正立済み・EXIF なしの JPEG に変換します。
+- MethodChannel 名: `com.tomadoi.app.sardry/image`
+- メソッド名: `convertHeicToJpeg`
+  - 引数: `bytes`（HEIC のバイト列）、`quality`（JPEG 品質、既定 90）
+  - 戻り値: JPEG のバイト列、変換できない場合は `null`
+
+iOS のネイティブ実装は未提供です。iOS や未実装プラットフォームでは
+`OsHeicToJpegConverter` が `MissingPluginException` 等を捕捉して警告ログを出し、
+`null` にフォールバックするため、呼び出し側は未変換 HEIC として安全に扱えます。
 
 ## 公開 API
 
