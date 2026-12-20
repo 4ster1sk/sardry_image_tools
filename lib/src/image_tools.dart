@@ -14,23 +14,55 @@ part 'jpeg.dart';
 part 'png.dart';
 part 'webp.dart';
 
-/// 同期版のメタデータ除去。対応外・破損データは元のバイト列をそのまま返す。
-Uint8List stripImageMetadataKeepingOrientation(Uint8List bytes) {
+/// メタデータ除去の結果。
+class SanitizeResult {
+  const SanitizeResult(this.bytes, {required this.failed});
+
+  /// 除去後のバイト列（失敗時は元のバイト列）。
+  final Uint8List bytes;
+
+  /// 対応画像の解析に失敗し、メタデータを除去できなかった場合 `true`。
+  final bool failed;
+}
+
+/// 同期版のメタデータ除去。対応外のデータはそのまま返す。
+///
+/// JPEG / PNG / WebP の解析に失敗した場合は元のバイト列を返し、
+/// [SanitizeResult.failed] を `true` にする。
+SanitizeResult stripImageMetadataKeepingOrientationWithResult(Uint8List bytes) {
   try {
-    if (_hasPrefix(bytes, _jpegMagic)) return _sanitizeJpeg(bytes);
-    if (_hasPrefix(bytes, _pngMagic)) return _sanitizePng(bytes);
-    if (_isWebp(bytes)) return _sanitizeWebp(bytes);
-    return bytes;
+    if (_hasPrefix(bytes, _jpegMagic)) {
+      return SanitizeResult(_sanitizeJpeg(bytes), failed: false);
+    }
+    if (_hasPrefix(bytes, _pngMagic)) {
+      return SanitizeResult(_sanitizePng(bytes), failed: false);
+    }
+    if (_isWebp(bytes)) {
+      return SanitizeResult(_sanitizeWebp(bytes), failed: false);
+    }
+    return SanitizeResult(bytes, failed: false);
   } on Object {
-    return bytes;
+    return SanitizeResult(bytes, failed: true);
   }
 }
 
-/// 別 isolate でメタデータ除去を実行する非同期ラッパー。
-Future<Uint8List> sanitizeImageMetadata(Uint8List bytes) {
-  if (!_isSupportedImage(bytes)) return Future.value(bytes);
-  return Isolate.run(() => stripImageMetadataKeepingOrientation(bytes));
+/// 同期版のメタデータ除去。対応外・破損データは元のバイト列をそのまま返す。
+Uint8List stripImageMetadataKeepingOrientation(Uint8List bytes) =>
+    stripImageMetadataKeepingOrientationWithResult(bytes).bytes;
+
+/// 別 isolate でメタデータ除去を実行し、失敗情報付きで返す非同期ラッパー。
+Future<SanitizeResult> sanitizeImageMetadataWithResult(Uint8List bytes) {
+  if (!_isSupportedImage(bytes)) {
+    return Future.value(SanitizeResult(bytes, failed: false));
+  }
+  return Isolate.run(
+    () => stripImageMetadataKeepingOrientationWithResult(bytes),
+  );
 }
+
+/// 別 isolate でメタデータ除去を実行する非同期ラッパー。
+Future<Uint8List> sanitizeImageMetadata(Uint8List bytes) async =>
+    (await sanitizeImageMetadataWithResult(bytes)).bytes;
 
 bool _isSupportedImage(Uint8List bytes) =>
     _hasPrefix(bytes, _jpegMagic) ||

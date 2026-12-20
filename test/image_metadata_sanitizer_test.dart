@@ -958,4 +958,90 @@ void main() {
       expect(await sanitizeImageMetadata(heic), heic);
     });
   });
+
+  group('SanitizeResult による失敗検知', () {
+    test('破損 JPEG（APP1 Exif 付き）は failed=true で元バイトを返す', () async {
+      final broken = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0xFF]);
+      final sync = stripImageMetadataKeepingOrientationWithResult(broken);
+      expect(sync.failed, isTrue);
+      expect(sync.bytes, broken);
+
+      final async = await sanitizeImageMetadataWithResult(broken);
+      expect(async.failed, isTrue);
+      expect(async.bytes, broken);
+      expect(await sanitizeImageMetadata(broken), broken);
+      expect(stripImageMetadataKeepingOrientation(broken), broken);
+    });
+
+    test('破損 PNG / WebP も failed=true になる', () async {
+      final badPng = Uint8List.fromList([
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+        0xFF,
+        0xFF,
+        0xFF,
+        0xFF,
+      ]);
+      final pngResult = await sanitizeImageMetadataWithResult(badPng);
+      expect(pngResult.failed, isTrue);
+      expect(pngResult.bytes, badPng);
+
+      final badWebp = Uint8List.fromList([
+        0x52,
+        0x49,
+        0x46,
+        0x46,
+        0xFF,
+        0xFF,
+        0xFF,
+        0x7F,
+        0x57,
+        0x45,
+        0x42,
+        0x50,
+      ]);
+      final webpResult = await sanitizeImageMetadataWithResult(badWebp);
+      expect(webpResult.failed, isTrue);
+      expect(webpResult.bytes, badWebp);
+    });
+
+    test('非対応画像（テキスト・PDF・HEIC）は failed=false で元バイトを返す', () async {
+      final inputs = <Uint8List>[
+        Uint8List(0),
+        Uint8List.fromList(utf8.encode('plain text file')),
+        Uint8List.fromList(ascii.encode('%PDF-1.7\n...')),
+        _fixture('sample_with_gps.heic'),
+      ];
+      for (final input in inputs) {
+        final sync = stripImageMetadataKeepingOrientationWithResult(input);
+        expect(sync.failed, isFalse);
+        expect(sync.bytes, input);
+        final async = await sanitizeImageMetadataWithResult(input);
+        expect(async.failed, isFalse);
+        expect(async.bytes, input);
+      }
+    });
+
+    test('正常な JPEG / PNG / WebP は failed=false で除去結果を返す', () async {
+      for (final name in [
+        'sample_exif_gps_orient6.jpg',
+        'sample_exif_orient3.png',
+        'sample_exif_orient8.webp',
+      ]) {
+        final bytes = _fixture(name);
+        final sync = stripImageMetadataKeepingOrientationWithResult(bytes);
+        expect(sync.failed, isFalse);
+        expect(sync.bytes, stripImageMetadataKeepingOrientation(bytes));
+        final async = await sanitizeImageMetadataWithResult(bytes);
+        expect(async.failed, isFalse);
+        expect(async.bytes, sync.bytes);
+      }
+    });
+  });
 }

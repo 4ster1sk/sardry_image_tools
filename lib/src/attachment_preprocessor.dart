@@ -22,12 +22,24 @@ class PreparedAttachment {
   final Uint8List bytes;
 }
 
+/// メタデータを除去できなかった添付ファイルの候補。
+class _UnsanitizedAttachment {
+  const _UnsanitizedAttachment(this.name, this.bytes);
+
+  final String name;
+  final Uint8List bytes;
+}
+
 /// 添付ファイルを前処理して返す。
 ///
 /// 非 HEIC はメタデータを除去する。HEIC は [heicConverter] で JPEG 変換を試み、
 /// 成功すればメタデータ除去 + `.jpg` リネーム、失敗すれば未変換 HEIC として扱う。
 /// 未変換 HEIC が 1 件以上ある場合のみ [confirmUnconvertedHeic] を 1 回呼び、
 /// 承認なら元の順序で全件、拒否なら未変換 HEIC を除いたリストを返す。
+///
+/// 対応画像のメタデータ除去に失敗したファイルが 1 件以上ある場合は
+/// [confirmMetadataStripFailed] を 1 回呼び、承認なら未サニタイズのまま
+/// 元の順序で含め、拒否なら除外する。
 Future<List<PreparedAttachment>> prepareAttachments(
   List<RawAttachment> files, {
   required HeicToJpegConverter heicConverter,
@@ -36,36 +48,40 @@ Future<List<PreparedAttachment>> prepareAttachments(
     required bool hasOtherFiles,
   })
   confirmUnconvertedHeic,
+  required Future<bool> Function(
+    List<String> fileNames, {
+    required bool hasOtherFiles,
+  })
+  confirmMetadataStripFailed,
   ImageToolsWarningLogger? onWarning,
 }) async {
   if (files.isEmpty) return const [];
   final prepared = List<PreparedAttachment?>.filled(files.length, null);
   final unconverted = <int, RawAttachment>{};
+  final unsanitized = <int, _UnsanitizedAttachment>{};
 
   for (var i = 0; i < files.length; i++) {
     final file = files[i];
     if (isHeicBytes(file.bytes, fileName: file.name)) {
       final converted = await _convertHeic(file, heicConverter, onWarning);
       if (converted != null) {
-        final sanitized = await _sanitizeOrOriginal(
-          converted,
-          file.name,
-          onWarning,
-        );
-        prepared[i] = PreparedAttachment(
-          replaceExtensionWithJpg(file.name),
-          sanitized,
-        );
+        final jpgName = replaceExtensionWithJpg(file.name);
+        final sanitized = await _sanitize(converted, file.name, onWarning);
+        if (sanitized.failed) {
+          unsanitized[i] = _UnsanitizedAttachment(jpgName, converted);
+        } else {
+          prepared[i] = PreparedAttachment(jpgName, sanitized.bytes);
+        }
       } else {
         unconverted[i] = file;
       }
     } else {
-      final sanitized = await _sanitizeOrOriginal(
-        file.bytes,
-        file.name,
-        onWarning,
-      );
-      prepared[i] = PreparedAttachment(file.name, sanitized);
+      final sanitized = await _sanitize(file.bytes, file.name, onWarning);
+      if (sanitized.failed) {
+        unsanitized[i] = _UnsanitizedAttachment(file.name, file.bytes);
+      } else {
+        prepared[i] = PreparedAttachment(file.name, sanitized.bytes);
+      }
     }
   }
 
@@ -81,19 +97,35 @@ Future<List<PreparedAttachment>> prepareAttachments(
     }
   }
 
+  if (unsanitized.isNotEmpty) {
+    final confirmed = await confirmMetadataStripFailed(
+      unsanitized.values.map((f) => f.name).toList(),
+      hasOtherFiles: files.length > unsanitized.length,
+    );
+    if (confirmed) {
+      unsanitized.forEach((index, file) {
+        prepared[index] = PreparedAttachment(file.name, file.bytes);
+      });
+    }
+  }
+
   return [for (final file in prepared) ?file];
 }
 
-Future<Uint8List> _sanitizeOrOriginal(
+Future<({Uint8List bytes, bool failed})> _sanitize(
   Uint8List bytes,
   String name,
   ImageToolsWarningLogger? onWarning,
 ) async {
   try {
-    return await sanitizeImageMetadata(bytes);
+    final result = await sanitizeImageMetadataWithResult(bytes);
+    if (result.failed) {
+      onWarning?.call('画像メタデータを除去できませんでした: $name');
+    }
+    return (bytes: result.bytes, failed: result.failed);
   } on Object catch (e, s) {
     onWarning?.call('画像メタデータを除去できませんでした: $name', e, s);
-    return bytes;
+    return (bytes: bytes, failed: true);
   }
 }
 

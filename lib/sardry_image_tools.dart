@@ -6,8 +6,11 @@ export 'src/heic_converter.dart'
     show HeicToJpegConverter, OsHeicToJpegConverter;
 export 'src/image_tools.dart'
     show
+        SanitizeResult,
         isHeicBytes,
         replaceExtensionWithJpg,
         sanitizeImageMetadata,
-        stripImageMetadataKeepingOrientation;
+        sanitizeImageMetadataWithResult,
+        stripImageMetadataKeepingOrientation,
+        stripImageMetadataKeepingOrientationWithResult;
 export 'src/warning_logger.dart' show ImageToolsWarningLogger;

@@ -56,6 +56,8 @@ void main() {
         RawAttachment('c.webp', webp),
       ],
       heicConverter: (bytes, {int quality = 90}) async => null,
+      confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+          false,
       confirmUnconvertedHeic: (names, {required hasOtherFiles}) async {
         confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
         return false;
@@ -95,6 +97,8 @@ void main() {
         receivedQuality = quality;
         return jpeg;
       },
+      confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+          false,
       confirmUnconvertedHeic: (names, {required hasOtherFiles}) async {
         confirmCalls++;
         return false;
@@ -120,6 +124,8 @@ void main() {
     final prepared = await prepareAttachments(
       [RawAttachment('photo.heic', heic)],
       heicConverter: (bytes, {int quality = 90}) async => null,
+      confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+          false,
       confirmUnconvertedHeic: (names, {required hasOtherFiles}) async {
         confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
         return false;
@@ -137,6 +143,8 @@ void main() {
     final prepared = await prepareAttachments(
       [RawAttachment('photo.heic', heic)],
       heicConverter: (bytes, {int quality = 90}) async => null,
+      confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+          false,
       confirmUnconvertedHeic: (names, {required hasOtherFiles}) async {
         confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
         return true;
@@ -168,6 +176,8 @@ void main() {
         RawAttachment('c.heif', heic),
       ],
       heicConverter: (bytes, {int quality = 90}) async => null,
+      confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+          false,
       confirmUnconvertedHeic: confirm,
     );
     expect(confirmCalls, hasLength(1));
@@ -187,6 +197,8 @@ void main() {
         RawAttachment('c.heif', heic),
       ],
       heicConverter: (bytes, {int quality = 90}) async => null,
+      confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+          false,
       confirmUnconvertedHeic: (names, {required hasOtherFiles}) async {
         confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
         return true;
@@ -212,6 +224,8 @@ void main() {
     final prepared = await prepareAttachments(
       [RawAttachment('photo.heic', heic)],
       heicConverter: (bytes, {int quality = 90}) async => pngBytes,
+      confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+          false,
       confirmUnconvertedHeic: (names, {required hasOtherFiles}) async {
         confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
         return false;
@@ -238,6 +252,8 @@ void main() {
       heicConverter: (bytes, {int quality = 90}) async {
         throw StateError('conversion failed');
       },
+      confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+          false,
       confirmUnconvertedHeic: (names, {required hasOtherFiles}) async {
         confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
         return true;
@@ -264,6 +280,8 @@ void main() {
     final prepared = await prepareAttachments(
       [RawAttachment('photo.heic', heic)],
       heicConverter: (bytes, {int quality = 90}) async => Uint8List(0),
+      confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+          false,
       confirmUnconvertedHeic: (names, {required hasOtherFiles}) async {
         confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
         return false;
@@ -287,6 +305,8 @@ void main() {
       heicConverter: (bytes, {int quality = 90}) async {
         fail('converter should not be called');
       },
+      confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+          false,
       confirmUnconvertedHeic: (names, {required hasOtherFiles}) async {
         confirmCalls++;
         return true;
@@ -300,13 +320,201 @@ void main() {
   test('HEIC 変換結果が JPEG マジックを持つ場合だけ変換成功とする', () async {
     final prepared = await prepareAttachments(
       [RawAttachment('photo.heic', heic)],
-      heicConverter: (bytes, {int quality = 90}) async =>
-          Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]),
+      heicConverter: (bytes, {int quality = 90}) async => jpeg,
+      confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+          false,
       confirmUnconvertedHeic: (names, {required hasOtherFiles}) async => false,
     );
 
     expect(prepared, hasLength(1));
     expect(prepared.single.name, 'photo.jpg');
     expect(_startsWith(prepared.single.bytes, [0xFF, 0xD8, 0xFF]), isTrue);
+    expect(img.decodeJpgExif(prepared.single.bytes)?.hasTag(0x8825), isFalse);
+  });
+
+  group('メタデータ除去失敗時の確認', () {
+    final brokenJpeg = Uint8List.fromList([
+      0xFF,
+      0xD8,
+      0xFF,
+      0xE1,
+      0x00,
+      0xFF,
+      0x45,
+      0x78,
+      0x69,
+      0x66,
+    ]);
+
+    test('破損 JPEG は確認 false で除外し、警告と確認を 1 回ずつ出す', () async {
+      final confirmCalls = <_ConfirmCall>[];
+      final warnings = <_Warning>[];
+      final prepared = await prepareAttachments(
+        [RawAttachment('broken.jpg', brokenJpeg)],
+        heicConverter: (bytes, {int quality = 90}) async => null,
+        confirmUnconvertedHeic: (names, {required hasOtherFiles}) async =>
+            fail('confirmUnconvertedHeic should not be called'),
+        confirmMetadataStripFailed: (names, {required hasOtherFiles}) async {
+          confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
+          return false;
+        },
+        onWarning: (message, [error, stackTrace]) {
+          warnings.add(_Warning(message, error, stackTrace));
+        },
+      );
+
+      expect(prepared, isEmpty);
+      expect(confirmCalls, hasLength(1));
+      expect(confirmCalls.single.names, ['broken.jpg']);
+      expect(confirmCalls.single.hasOtherFiles, isFalse);
+      expect(warnings, hasLength(1));
+      expect(warnings.single.message, contains('画像メタデータを除去できませんでした'));
+      expect(warnings.single.message, contains('broken.jpg'));
+    });
+
+    test('破損 JPEG は確認 true で元バイトのまま返す', () async {
+      final confirmCalls = <_ConfirmCall>[];
+      final prepared = await prepareAttachments(
+        [RawAttachment('broken.jpg', brokenJpeg)],
+        heicConverter: (bytes, {int quality = 90}) async => null,
+        confirmUnconvertedHeic: (names, {required hasOtherFiles}) async =>
+            fail('confirmUnconvertedHeic should not be called'),
+        confirmMetadataStripFailed: (names, {required hasOtherFiles}) async {
+          confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
+          return true;
+        },
+      );
+
+      expect(confirmCalls, hasLength(1));
+      expect(confirmCalls.single.names, ['broken.jpg']);
+      expect(confirmCalls.single.hasOtherFiles, isFalse);
+      expect(prepared, hasLength(1));
+      expect(prepared.single.name, 'broken.jpg');
+      expect(prepared.single.bytes, brokenJpeg);
+    });
+
+    test('正常 JPEG と破損 JPEG の混在で確認は 1 回、false なら正常のみ残る', () async {
+      final confirmCalls = <_ConfirmCall>[];
+      final prepared = await prepareAttachments(
+        [
+          RawAttachment('good.jpg', jpeg),
+          RawAttachment('broken.jpg', brokenJpeg),
+          RawAttachment('note.txt', Uint8List.fromList(utf8.encode('hello'))),
+        ],
+        heicConverter: (bytes, {int quality = 90}) async => null,
+        confirmUnconvertedHeic: (names, {required hasOtherFiles}) async =>
+            fail('confirmUnconvertedHeic should not be called'),
+        confirmMetadataStripFailed: (names, {required hasOtherFiles}) async {
+          confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
+          return false;
+        },
+      );
+
+      expect(confirmCalls, hasLength(1));
+      expect(confirmCalls.single.names, ['broken.jpg']);
+      expect(confirmCalls.single.hasOtherFiles, isTrue);
+      expect(prepared.map((f) => f.name), ['good.jpg', 'note.txt']);
+      expect(img.decodeJpgExif(prepared[0].bytes)?.hasTag(0x8825), isFalse);
+      expect(prepared[1].bytes, Uint8List.fromList(utf8.encode('hello')));
+    });
+
+    test('正常 JPEG と破損 JPEG の混在で true なら元の順序で全件返す', () async {
+      final confirmCalls = <_ConfirmCall>[];
+      final prepared = await prepareAttachments(
+        [
+          RawAttachment('broken.jpg', brokenJpeg),
+          RawAttachment('good.jpg', jpeg),
+          RawAttachment('broken2.jpg', brokenJpeg),
+        ],
+        heicConverter: (bytes, {int quality = 90}) async => null,
+        confirmUnconvertedHeic: (names, {required hasOtherFiles}) async =>
+            fail('confirmUnconvertedHeic should not be called'),
+        confirmMetadataStripFailed: (names, {required hasOtherFiles}) async {
+          confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
+          return true;
+        },
+      );
+
+      expect(confirmCalls, hasLength(1));
+      expect(confirmCalls.single.names, ['broken.jpg', 'broken2.jpg']);
+      expect(confirmCalls.single.hasOtherFiles, isTrue);
+      expect(prepared.map((f) => f.name), [
+        'broken.jpg',
+        'good.jpg',
+        'broken2.jpg',
+      ]);
+      expect(prepared[0].bytes, brokenJpeg);
+      expect(prepared[2].bytes, brokenJpeg);
+      expect(img.decodeJpgExif(prepared[1].bytes)?.hasTag(0x8825), isFalse);
+    });
+
+    test('非画像テキストは失敗扱いにならず確認も呼ばれない', () async {
+      var confirmCalls = 0;
+      final text = Uint8List.fromList(utf8.encode('plain text file'));
+      final prepared = await prepareAttachments(
+        [RawAttachment('note.txt', text)],
+        heicConverter: (bytes, {int quality = 90}) async => null,
+        confirmUnconvertedHeic: (names, {required hasOtherFiles}) async =>
+            fail('confirmUnconvertedHeic should not be called'),
+        confirmMetadataStripFailed: (names, {required hasOtherFiles}) async {
+          confirmCalls++;
+          return false;
+        },
+      );
+
+      expect(confirmCalls, 0);
+      expect(prepared, hasLength(1));
+      expect(prepared.single.name, 'note.txt');
+      expect(prepared.single.bytes, text);
+    });
+
+    test('HEIC 変換後の JPEG が破損している場合は .jpg 名と変換後バイトを確認対象にする', () async {
+      final confirmCalls = <_ConfirmCall>[];
+      final prepared = await prepareAttachments(
+        [RawAttachment('photo.heic', heic)],
+        heicConverter: (bytes, {int quality = 90}) async => brokenJpeg,
+        confirmUnconvertedHeic: (names, {required hasOtherFiles}) async =>
+            fail('confirmUnconvertedHeic should not be called'),
+        confirmMetadataStripFailed: (names, {required hasOtherFiles}) async {
+          confirmCalls.add(_ConfirmCall(names, hasOtherFiles));
+          return true;
+        },
+      );
+
+      expect(confirmCalls, hasLength(1));
+      expect(confirmCalls.single.names, ['photo.jpg']);
+      expect(confirmCalls.single.hasOtherFiles, isFalse);
+      expect(prepared, hasLength(1));
+      expect(prepared.single.name, 'photo.jpg');
+      expect(prepared.single.bytes, brokenJpeg);
+    });
+
+    test('未変換 HEIC とメタデータ除去失敗が両方ある場合は各コールバックを 1 回呼ぶ', () async {
+      final heicCalls = <_ConfirmCall>[];
+      final stripCalls = <_ConfirmCall>[];
+      final prepared = await prepareAttachments(
+        [
+          RawAttachment('photo.heic', heic),
+          RawAttachment('broken.jpg', brokenJpeg),
+        ],
+        heicConverter: (bytes, {int quality = 90}) async => null,
+        confirmUnconvertedHeic: (names, {required hasOtherFiles}) async {
+          heicCalls.add(_ConfirmCall(names, hasOtherFiles));
+          return false;
+        },
+        confirmMetadataStripFailed: (names, {required hasOtherFiles}) async {
+          stripCalls.add(_ConfirmCall(names, hasOtherFiles));
+          return false;
+        },
+      );
+
+      expect(heicCalls, hasLength(1));
+      expect(heicCalls.single.names, ['photo.heic']);
+      expect(heicCalls.single.hasOtherFiles, isTrue);
+      expect(stripCalls, hasLength(1));
+      expect(stripCalls.single.names, ['broken.jpg']);
+      expect(stripCalls.single.hasOtherFiles, isTrue);
+      expect(prepared, isEmpty);
+    });
   });
 }
