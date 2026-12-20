@@ -7,6 +7,7 @@ class SardryImageToolsPlugin : FlutterPlugin {
     private var imageChannel: ImageChannel? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        imageChannel?.dispose()
         imageChannel = ImageChannel(binding.binaryMessenger)
     }
 

@@ -18,9 +18,10 @@ Android 向けの Flutter プラグインとして、HEIC → JPEG 変換のネ�
   - 引数: `bytes`（HEIC のバイト列）、`quality`（JPEG 品質、既定 90）
   - 戻り値: JPEG のバイト列、変換できない場合は `null`
 
-iOS のネイティブ実装は未提供です。iOS や未実装プラットフォームでは
-`OsHeicToJpegConverter` が `MissingPluginException` 等を捕捉して警告ログを出し、
-`null` にフォールバックするため、呼び出し側は未変換 HEIC として安全に扱えます。
+iOS のネイティブ実装は未提供です。iOS では `OsHeicToJpegConverter` が
+`MissingPluginException` 等を捕捉して警告ログを出し、`null` にフォールバックするため、
+呼び出し側は未変換 HEIC として安全に扱えます。Android / iOS 以外のプラットフォームでは
+チャネルを呼ばず即座に `null` を返します。
 
 ## 公開 API
 
