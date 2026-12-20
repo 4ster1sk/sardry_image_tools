@@ -50,7 +50,6 @@ int? _scanJpegOrientation(Uint8List bytes) {
 }
 
 Uint8List _sanitizeJpeg(Uint8List bytes) {
-  if (bytes.length < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8) return bytes;
   final orientation = _scanJpegOrientation(bytes);
   final keepExif = _isRotationOrientation(orientation);
 

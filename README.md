@@ -48,7 +48,7 @@ iOS のネイティブ実装は未提供です。iOS では `OsHeicToJpegConvert
 - `RawAttachment` / `PreparedAttachment` / `prepareAttachments`
   - 添付ファイルの前処理です。非 HEIC はメタデータ除去、HEIC は変換を試みて
     成功時に `.jpg` リネームとメタデータ除去を行います。未変換 HEIC がある場合は
-    `confirmUnconvertedHeic` を 1 回呼び、結果に応じて全件返すか未変換 HEIC を除外します。
+    `confirmUnconvertedHeic` を 1 回呼び、承認なら未変換 HEIC も含めて返し、拒否なら除外します。
     対応画像のメタデータ除去に失敗したファイルがある場合は警告を出し、
     `confirmMetadataStripFailed` を 1 回呼びます。承認なら未サニタイズのまま元の順序で
     含め、拒否なら除外します。

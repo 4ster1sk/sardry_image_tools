@@ -513,8 +513,55 @@ void main() {
       expect(heicCalls.single.hasOtherFiles, isTrue);
       expect(stripCalls, hasLength(1));
       expect(stripCalls.single.names, ['broken.jpg']);
-      expect(stripCalls.single.hasOtherFiles, isTrue);
+      expect(stripCalls.single.hasOtherFiles, isFalse);
       expect(prepared, isEmpty);
+    });
+
+    test(
+      '未変換 HEIC を承認した後にメタデータ除去失敗の確認が来る場合は hasOtherFiles が true になる',
+      () async {
+        final heicCalls = <_ConfirmCall>[];
+        final stripCalls = <_ConfirmCall>[];
+        final prepared = await prepareAttachments(
+          [
+            RawAttachment('photo.heic', heic),
+            RawAttachment('broken.jpg', brokenJpeg),
+          ],
+          heicConverter: (bytes, {int quality = 90}) async => null,
+          confirmUnconvertedHeic: (names, {required hasOtherFiles}) async {
+            heicCalls.add(_ConfirmCall(names, hasOtherFiles));
+            return true;
+          },
+          confirmMetadataStripFailed: (names, {required hasOtherFiles}) async {
+            stripCalls.add(_ConfirmCall(names, hasOtherFiles));
+            return false;
+          },
+        );
+
+        expect(heicCalls.single.hasOtherFiles, isTrue);
+        expect(stripCalls.single.hasOtherFiles, isTrue);
+        expect(prepared.map((f) => f.name), ['photo.heic']);
+        expect(prepared.single.bytes, heic);
+      },
+    );
+
+    test('HEIC 変換後 JPEG のメタデータ除去失敗警告は .jpg 名で記録される', () async {
+      final warnings = <_Warning>[];
+      await prepareAttachments(
+        [RawAttachment('photo.heic', heic)],
+        heicConverter: (bytes, {int quality = 90}) async => brokenJpeg,
+        confirmUnconvertedHeic: (names, {required hasOtherFiles}) async =>
+            fail('confirmUnconvertedHeic should not be called'),
+        confirmMetadataStripFailed: (names, {required hasOtherFiles}) async =>
+            false,
+        onWarning: (message, [error, stackTrace]) {
+          warnings.add(_Warning(message, error, stackTrace));
+        },
+      );
+
+      expect(warnings, hasLength(1));
+      expect(warnings.single.message, contains('photo.jpg'));
+      expect(warnings.single.message, isNot(contains('photo.heic')));
     });
   });
 }

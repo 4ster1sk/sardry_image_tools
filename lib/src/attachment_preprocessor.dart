@@ -35,7 +35,10 @@ class _UnsanitizedAttachment {
 /// 非 HEIC はメタデータを除去する。HEIC は [heicConverter] で JPEG 変換を試み、
 /// 成功すればメタデータ除去 + `.jpg` リネーム、失敗すれば未変換 HEIC として扱う。
 /// 未変換 HEIC が 1 件以上ある場合のみ [confirmUnconvertedHeic] を 1 回呼び、
-/// 承認なら元の順序で全件、拒否なら未変換 HEIC を除いたリストを返す。
+/// 承認なら未変換 HEIC も含めて元の順序で返し、拒否なら未変換 HEIC を除く。
+/// 対応画像のメタデータ除去に失敗したファイルがある場合は
+/// [confirmMetadataStripFailed] を 1 回呼び、承認なら未サニタイズのまま含め、
+/// 拒否なら除外する。
 ///
 /// 対応画像のメタデータ除去に失敗したファイルが 1 件以上ある場合は
 /// [confirmMetadataStripFailed] を 1 回呼び、承認なら未サニタイズのまま
@@ -66,7 +69,7 @@ Future<List<PreparedAttachment>> prepareAttachments(
       final converted = await _convertHeic(file, heicConverter, onWarning);
       if (converted != null) {
         final jpgName = replaceExtensionWithJpg(file.name);
-        final sanitized = await _sanitize(converted, file.name, onWarning);
+        final sanitized = await _sanitize(converted, jpgName, onWarning);
         if (sanitized.failed) {
           unsanitized[i] = _UnsanitizedAttachment(jpgName, converted);
         } else {
@@ -100,7 +103,7 @@ Future<List<PreparedAttachment>> prepareAttachments(
   if (unsanitized.isNotEmpty) {
     final confirmed = await confirmMetadataStripFailed(
       unsanitized.values.map((f) => f.name).toList(),
-      hasOtherFiles: files.length > unsanitized.length,
+      hasOtherFiles: prepared.any((f) => f != null),
     );
     if (confirmed) {
       unsanitized.forEach((index, file) {

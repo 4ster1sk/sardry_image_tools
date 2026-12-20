@@ -21,7 +21,7 @@ class SanitizeResult {
   /// 除去後のバイト列（失敗時は元のバイト列）。
   final Uint8List bytes;
 
-  /// 対応画像の解析に失敗し、メタデータを除去できなかった場合 `true`。
+  /// 対応画像の解析または isolate 実行に失敗し、メタデータを除去できなかった場合 `true`。
   final bool failed;
 }
 
@@ -51,13 +51,17 @@ Uint8List stripImageMetadataKeepingOrientation(Uint8List bytes) =>
     stripImageMetadataKeepingOrientationWithResult(bytes).bytes;
 
 /// 別 isolate でメタデータ除去を実行し、失敗情報付きで返す非同期ラッパー。
-Future<SanitizeResult> sanitizeImageMetadataWithResult(Uint8List bytes) {
+Future<SanitizeResult> sanitizeImageMetadataWithResult(Uint8List bytes) async {
   if (!_isSupportedImage(bytes)) {
-    return Future.value(SanitizeResult(bytes, failed: false));
+    return SanitizeResult(bytes, failed: false);
   }
-  return Isolate.run(
-    () => stripImageMetadataKeepingOrientationWithResult(bytes),
-  );
+  try {
+    return await Isolate.run(
+      () => stripImageMetadataKeepingOrientationWithResult(bytes),
+    );
+  } on Object {
+    return SanitizeResult(bytes, failed: true);
+  }
 }
 
 /// 別 isolate でメタデータ除去を実行する非同期ラッパー。

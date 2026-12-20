@@ -960,6 +960,16 @@ void main() {
   });
 
   group('SanitizeResult による失敗検知', () {
+    test('3 バイトの JPEG マジックも failed=true で元バイトを返す', () async {
+      final broken = Uint8List.fromList([0xFF, 0xD8, 0xFF]);
+      final sync = stripImageMetadataKeepingOrientationWithResult(broken);
+      expect(sync.failed, isTrue);
+      expect(sync.bytes, broken);
+      final async = await sanitizeImageMetadataWithResult(broken);
+      expect(async.failed, isTrue);
+      expect(async.bytes, broken);
+    });
+
     test('破損 JPEG（APP1 Exif 付き）は failed=true で元バイトを返す', () async {
       final broken = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0xFF]);
       final sync = stripImageMetadataKeepingOrientationWithResult(broken);
